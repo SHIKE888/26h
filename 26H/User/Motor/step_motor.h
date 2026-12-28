@@ -85,16 +85,17 @@ void StepMotor_Init(StepMotor *motor, uint8_t addr, uint16_t speed, uint8_t acc)
 /**
  * @brief 设置目标绝对角度
  * @param motor  电机句柄指针
- * @param angle  目标角度 (°), 正负均可, 自动计算相对脉冲
+ * @param angle  目标角度 (°), 正负均可, 绝对位置脉冲
  * @note         内部自动计算与当前角度的差值并发送位置指令
  */
-void StepMotor_SetAngle(StepMotor *motor, float angle);
+uint8_t StepMotor_SetAngle(StepMotor *motor, float angle);
 
 /**
  * @brief 电机使能/失能
  * @param motor  电机句柄指针
  * @param enable 0=失能, 1=使能
  */
+uint8_t StepMotor_EnsureEnabled(StepMotor *motor);
 void StepMotor_Enable(StepMotor *motor, uint8_t enable);
 
 /**
@@ -130,5 +131,19 @@ void StepMotor_ZeroPosition(StepMotor *motor);
  *        回零完成需等待数秒, 调用后建议延时 3~10s 再操作
  */
 void StepMotor_Home(StepMotor *motor);
+
+/**
+ * @brief 确保驱动器处于闭环模式 (掉电保存, 初始化时调用)
+ * @param motor  电机句柄指针
+ */
+void StepMotor_EnableClosedLoop(StepMotor *motor);
+
+/**
+ * @brief 读取编码器真实位置 (命令 0x36, 阻塞约 1ms)
+ * @param motor  电机句柄指针
+ * @return 实际角度 (°), 同时更新 motor->now_angle
+ * @note  不要在中断中调用
+ */
+float StepMotor_ReadPosition(StepMotor *motor);
 
 #endif /* STEP_MOTOR_H_ */

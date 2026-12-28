@@ -41,8 +41,8 @@
 typedef struct
 {
     float n0;       /**< 0cm 处视觉 X 坐标 */
-    float n1;       /**< +11.5cm 处视觉 X 坐标 */
-    float n2;       /**< -11.5cm 处视觉 X 坐标 */
+    float n1;       /**< +5cm 处视觉 X 坐标 */
+    float n2;       /**< -5cm 处视觉 X 坐标 */
     uint32_t magic; /**< 魔数 0xCA11BRA0, 标记数据有效 */
 } CalibrationData;
 
@@ -51,8 +51,8 @@ typedef enum
 {
     CAL_STEP_IDLE = 0,
     CAL_STEP_CENTER, /**< 步骤1: 0cm 球放好, 等待短按 */
-    CAL_STEP_PLUS,   /**< 步骤2: +11.5cm 球放好, 等待短按 */
-    CAL_STEP_MINUS,  /**< 步骤3: -11.5cm 球放好, 等待短按 */
+    CAL_STEP_PLUS,   /**< 步骤2: +5cm 球放好, 等待短按 */
+    CAL_STEP_MINUS,  /**< 步骤3: -5cm 球放好, 等待短按 */
     CAL_STEP_RESULT, /**< 展示三个采样结果 */
 } CalStep;
 
@@ -87,7 +87,7 @@ float Calibration_GetResult(uint8_t step_index);
 uint8_t Calibration_IsValid(void);
 
 /** @brief 将像素坐标转为物理 cm */
-float Calibration_PixelToCm(uint16_t pixel_x);
+float Calibration_PixelToCm(float pixel_x);
 
 /** @brief 将物理 cm 转为像素坐标 (逆映射) */
 float Calibration_CmToPixel(float cm);

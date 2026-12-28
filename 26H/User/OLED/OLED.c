@@ -7,6 +7,48 @@
  */
 
 #include "OLED.h"
+#include <string.h>
+
+static uint8_t frame[8][128], sent[8][128];
+static uint8_t composing, valid_pages, cursor_x, cursor_y;
+
+void OLED_BeginFrame(void)
+{
+#ifdef OLED_USE_DMA
+    OLED_DMA_WaitReady();
+#endif
+    memset(frame, 0, sizeof frame);
+    cursor_x = cursor_y = 0;
+    composing = 1;
+}
+
+void OLED_EndFrame(void)
+{
+    if (!composing) return;
+    composing = 0;
+    for (unsigned page = 0; page < 8; ++page)
+    {
+        uint8_t *src = frame[page], *old = sent[page];
+        unsigned first = 0, end = 128, mask = 1u << page;
+        if (valid_pages & mask)
+        {
+            while (first < end && src[first] == old[first]) ++first;
+            if (first == end) continue;
+            while (src[end - 1] == old[end - 1]) --end;
+        }
+        uint8_t pos[] = {0xb0 | page, 0x10 | (first >> 4), first & 15};
+        // A failed transfer may have partially changed RAM. Retry the whole
+        // page next frame, even if the UI reverts to the previous contents.
+        valid_pages &= ~mask;
+        if (HAL_I2C_Mem_Write(&hi2c1, 0x78, 0x00, I2C_MEMADD_SIZE_8BIT,
+                              pos, sizeof pos, 10) != HAL_OK ||
+            HAL_I2C_Mem_Write(&hi2c1, 0x78, 0x40, I2C_MEMADD_SIZE_8BIT,
+                              src + first, end - first, 10) != HAL_OK)
+            return;
+        memcpy(old + first, src + first, end - first);
+        valid_pages |= mask;
+    }
+}
 
 /* ========================================================================== *
  *  SSD1306 初始化命令序列（共 23 字节）
@@ -34,6 +76,7 @@ void OLED_DMA_WaitReady(void)
 
 void OLED_DMA_WriteBlock(uint8_t *pData, uint16_t Size)
 {
+    valid_pages = 0;
     OLED_DMA_WaitReady();
     OLED_DMA_TX_Completed = 0;
     HAL_I2C_Mem_Write_DMA(&hi2c1, 0x78, 0x40, I2C_MEMADD_SIZE_8BIT, pData, Size);
@@ -59,6 +102,7 @@ void HAL_I2C_MemTxCpltCallback(I2C_HandleTypeDef *hi2c)
  */
 void OLED_Init(void)
 {
+    valid_pages = 0;
     HAL_Delay(200);
 
     uint8_t i = 0;
@@ -85,6 +129,13 @@ void OLED_WR_CMD(uint8_t cmd)
  */
 void OLED_WR_DATA(uint8_t data)
 {
+    if (composing)
+    {
+        if (cursor_y < 8 && cursor_x < 128)
+            frame[cursor_y][cursor_x++] = data;
+        return;
+    }
+    valid_pages = 0;
     HAL_I2C_Mem_Write(&hi2c1, 0x78, 0x40, I2C_MEMADD_SIZE_8BIT, &data, 1, 0x100);
 }
 
@@ -94,6 +145,7 @@ void OLED_WR_DATA(uint8_t data)
  */
 void OLED_On(void)
 {
+    valid_pages = 0;
     uint8_t i, n;
 #ifdef OLED_USE_DMA
     static uint8_t page_data[128];
@@ -127,6 +179,7 @@ void OLED_On(void)
  */
 void OLED_Clear(void)
 {
+    valid_pages = 0;
     uint8_t i, n;
 #ifdef OLED_USE_DMA
     static uint8_t page_data[128];
@@ -181,6 +234,12 @@ void OLED_Display_Off(void)
  */
 void OLED_Set_Pos(uint8_t x, uint8_t y)
 {
+    if (composing)
+    {
+        cursor_x = x;
+        cursor_y = y;
+        return;
+    }
     OLED_WR_CMD(0xb0 + y);                 // 设置页地址（0~7）
     OLED_WR_CMD(((x & 0xf0) >> 4) | 0x10); // 设置显示位置—列高地址
     OLED_WR_CMD(x & 0x0f);                 // 设置显示位置—列低地址
@@ -280,6 +339,27 @@ void OLED_ShowString(uint8_t x, uint8_t y, char *chr, uint8_t Char_Size, uint8_t
             y++;
         }
         j++;
+    }
+}
+
+/**
+ * @brief 用空格填满一行 (解决短文字覆盖长文字的残影问题)
+ * @param y         页地址 (0~7, 对应 8×16 字体的一行, 6×8 的半行)
+ * @param Char_Size 字体大小 (12=6×8, 16=8×16)
+ * @note  调用后该行被清空, 需重新绘制该行内容
+ */
+void OLED_FillLine(uint8_t y, uint8_t Char_Size)
+{
+    uint8_t space_h = (Char_Size == 16) ? 8 : 6; /* 空格宽度 */
+    uint8_t space_w = (Char_Size == 16) ? 8 : 6;
+    uint8_t max_cols = 128 / space_w;
+    uint8_t line_count = (Char_Size == 16) ? 2 : 1; /* 16号字体占2个物理页 */
+
+    for (uint8_t ly = 0; ly < line_count; ly++)
+    {
+        OLED_Set_Pos(0, y + ly);
+        for (uint8_t i = 0; i < 128; i++)
+            OLED_WR_DATA(0x00);
     }
 }
 

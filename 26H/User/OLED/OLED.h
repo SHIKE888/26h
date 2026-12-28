@@ -42,6 +42,9 @@ void OLED_WR_DATA(uint8_t data);
 
 /* ---- 初始化与显示控制 ---- */
 void OLED_Init(void);
+/* Compose using Set_Pos/WR_DATA or text helpers, then commit changed spans. */
+void OLED_BeginFrame(void);
+void OLED_EndFrame(void);
 void OLED_Clear(void);
 void OLED_Display_On(void);
 void OLED_Display_Off(void);
@@ -51,6 +54,7 @@ void OLED_On(void);
 /* ---- 字符 / 字符串 / 数值显示 ---- */
 void OLED_ShowChar(uint8_t x, uint8_t y, uint8_t chr, uint8_t Char_Size, uint8_t Color_Turn);
 void OLED_ShowString(uint8_t x, uint8_t y, char *chr, uint8_t Char_Size, uint8_t Color_Turn);
+void OLED_FillLine(uint8_t y, uint8_t Char_Size);
 void OLED_ShowNum(uint8_t x, uint8_t y, unsigned int num, uint8_t len, uint8_t size2, uint8_t Color_Turn);
 void OLED_Showdecimal(uint8_t x, uint8_t y, float num, uint8_t z_len, uint8_t f_len, uint8_t size2, uint8_t Color_Turn);
 void OLED_ShowCHinese(uint8_t x, uint8_t y, uint8_t no, uint8_t Color_Turn);

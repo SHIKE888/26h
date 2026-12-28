@@ -47,55 +47,46 @@ void K230_UART_Init(void)
 /* ========================================================================== *
  *  解析一行: "[array([X, Y, TGT\n" 或 "[],TGT\n"
  * ========================================================================== */
-static void K230_ParseLine(const uint8_t *line, uint16_t len)
+/* Strict decimal fields: malformed/truncated text must not become x=0. */
+static int field(const uint8_t **cursor, uint16_t *out)
 {
-    if (len < 3 || line[0] != '[')
-        return;
-
-    /* 无目标: "[],TGT\n" */
-    if (line[1] == ']')
-    {
-        g_k230_data.x = 65535;
-        g_k230_data.y = 0;
-        g_k230_data.target = (uint16_t)atoi((const char *)line + 3);
-        g_k230_data.fresh = 1;
-        return;
-    }
-
-    /* 有目标: 找 "([" 后解析 X, Y, TGT */
-    const uint8_t *p = line;
-    while (p < line + len - 2)
-    {
-        if (p[0] == '(' && p[1] == '[')
-        {
-            p += 2;
-            uint16_t x = (uint16_t)atoi((const char *)p);
-            while (p < line + len && *p != ',')
-                p++;
-            if (p >= line + len)
-                return;
-            p++;
-            uint16_t y = (uint16_t)atoi((const char *)p);
-            while (p < line + len && *p != ',')
-                p++;
-            if (p >= line + len)
-                return;
-            p++;
-            uint16_t tgt = (uint16_t)atoi((const char *)p);
-
-            g_k230_data.x = x;
-            g_k230_data.y = y;
-            g_k230_data.target = tgt;
-            g_k230_data.fresh = 1;
-            return;
-        }
-        p++;
-    }
+    const uint8_t *p = *cursor;
+    while (*p == ' ') ++p;
+    if (*p < '0' || *p > '9') return 0;
+    unsigned n = 0;
+    do {
+        n = 10 * n + (*p++ - '0');
+        if (n > 65535) return 0;
+    } while (*p >= '0' && *p <= '9');
+    *out = (uint16_t)n;
+    *cursor = p;
+    return 1;
 }
 
-/* ========================================================================== *
- *  从 DMA 缓冲中提取 [start, end) 区间数据并按 '\n' 分割解析
- * ========================================================================== */
+static void K230_ParseLine(const uint8_t *line, uint16_t len)
+{
+    uint16_t x = 65535, y = 0, target;
+    if (len < 4 || line[0] != '[') return;
+    const uint8_t *p = line + 1;
+    if (*p == ']') ++p;
+    else {
+        if (strncmp((const char *)p, "array([", 7) != 0) return;
+        p += 7;
+        if (!field(&p, &x) || x > 800 || *p++ != ',' || !field(&p, &y)) return;
+        /* Legacy K230 truncates array text at 16 chars. Last comma precedes target. */
+        const char *last = strrchr((const char *)p, ',');
+        if (!last) return;
+        p = (const uint8_t *)last;
+    }
+    if (*p++ != ',' || !field(&p, &target) || (*p && *p != '\r')) return;
+    g_k230_data.x = x;
+    g_k230_data.y = y;
+    g_k230_data.target = target;
+    g_k230_data.stamp = HAL_GetTick();
+    ++g_k230_data.seq;
+    g_k230_data.fresh = 1;
+}
+
 static void K230_ExtractLines(uint16_t start, uint16_t end)
 {
     while (start != end)
@@ -105,6 +96,7 @@ static void K230_ExtractLines(uint16_t start, uint16_t end)
 
         if (ch == '\n')
         {
+            g_line[g_line_idx] = 0;
             K230_ParseLine(g_line, g_line_idx);
             g_line_idx = 0;
         }
@@ -131,7 +123,7 @@ void K230_UART_IRQHandler(UART_HandleTypeDef *huart)
 
         /* 读取 DMA 当前写入位置 */
         uint16_t ndtr = __HAL_DMA_GET_COUNTER(huart->hdmarx);
-        uint16_t curr_pos = (ndtr < K230_RX_BUF_SIZE)
+        uint16_t curr_pos = (ndtr && ndtr < K230_RX_BUF_SIZE)
                                 ? (K230_RX_BUF_SIZE - ndtr)
                                 : 0;
 
@@ -149,4 +141,13 @@ void K230_UART_IRQHandler(UART_HandleTypeDef *huart)
         __HAL_UART_CLEAR_OREFLAG(huart);
         (void)huart->Instance->DR;
     }
+}
+
+K230TrackData K230_Snapshot(void)
+{
+    uint32_t mask = __get_PRIMASK();
+    __disable_irq();
+    K230TrackData f = g_k230_data;
+    __set_PRIMASK(mask);
+    return f;
 }

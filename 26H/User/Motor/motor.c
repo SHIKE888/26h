@@ -8,6 +8,16 @@
 #include "motor.h"
 #include "tim.h"
 #include "encoder.h"
+#include "wheel_pair.h"
+static WheelPair pair;
+
+void Motor_PairUpdate(void)
+{
+    wheel_step(&pair,.5f*(g_target_speed_a+g_target_speed_b),
+               .5f*(g_target_speed_b-g_target_speed_a),
+               g_encoder_A.speed_raw,g_encoder_B.speed_raw);
+    Motor_SetSpeed((int)(pair.pwm-pair.steer),(int)(pair.pwm+pair.steer));
+}
 
 /* ==================== 速度闭环 PID 全局变量 ===================== */
 PID_t g_speed_pid_a = {0};
@@ -110,6 +120,7 @@ void Motor_Stop(void)
  */
 void Motor_SpeedControl_Init(void)
 {
+    pair=(WheelPair){0};
     PID_Init(&g_speed_pid_a, SPEED_PID_KP, SPEED_PID_KI, SPEED_PID_KD, SPEED_PID_OUT_MAX);
     PID_Init(&g_speed_pid_b, SPEED_PID_KP, SPEED_PID_KI, SPEED_PID_KD, SPEED_PID_OUT_MAX);
     PID_SetAlpha(&g_speed_pid_a, SPEED_PID_ALPHA);

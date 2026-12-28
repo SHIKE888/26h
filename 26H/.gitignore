@@ -1,0 +1,4 @@
+/build/
+/tools/__pycache__/
+/pre-desk-*.bin
+/sim.zip

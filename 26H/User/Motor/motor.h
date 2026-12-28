@@ -214,5 +214,6 @@ void Motor_SetTargetSpeed_Reset(int32_t targetA, int32_t targetB);
  * @note  读取实际编码器速度, PID 计算后输出 PWM 给电机
  */
 void Motor_SpeedControl_Update(void);
+void Motor_PairUpdate(void);
 
 #endif /* MOTOR_MOTOR_H_ */

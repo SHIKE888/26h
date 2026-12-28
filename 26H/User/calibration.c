@@ -73,6 +73,13 @@ static uint8_t Calibration_FlashSave(void)
 void Calibration_Init(void)
 {
     Calibration_FlashLoad();
+    /* Upgrade only this car's known old triplet in RAM, never erase sector 7. */
+    if (g_cal_data.magic == CAL_MAGIC && g_cal_data.n0 == 411.2666626f &&
+        g_cal_data.n1 == 562.4666748f && g_cal_data.n2 == 271.2666626f) {
+        g_cal_data.n0 = 419.0365f;
+        g_cal_data.n1 = 567.0152f;
+        g_cal_data.n2 = 267.6749f;
+    }
     g_cal_step = CAL_STEP_IDLE;
     g_cal_active = 0;
     g_sample_cnt = 0;
@@ -94,11 +101,11 @@ void Calibration_Enter(void)
 
 static uint8_t Calibration_SampleOnce(void)
 {
-    if (g_k230_data.x == 65535)
-        return 0;
-    uint16_t x = g_k230_data.x;
-    if (x > 800)
-        return 0;
+    static uint32_t last_seq;
+    K230TrackData f = K230_Snapshot();
+    if (f.seq == last_seq || f.x > 800 || HAL_GetTick() - f.stamp >= 100) return 0;
+    last_seq = f.seq;
+    uint16_t x = f.x;
     g_sample_sum += x;
     g_sample_cnt++;
     return 1;
@@ -168,10 +175,16 @@ uint8_t Calibration_Process(uint8_t key_event, uint8_t key_l_event)
     {
         if (key_event == KEY_EVENT_SHORT)
         {
+            CalibrationData old = g_cal_data;
             g_cal_data.n0 = g_results[0];
             g_cal_data.n1 = g_results[1];
             g_cal_data.n2 = g_results[2];
-            Calibration_FlashSave();
+            g_cal_data.magic = CAL_MAGIC;
+            if (!Calibration_IsValid() || !Calibration_FlashSave()) {
+                g_cal_data = old;
+                Calibration_Enter();
+                return 0;
+            }
             g_cal_active = 0;
             return 1;
         }
@@ -198,38 +211,22 @@ float Calibration_GetResult(uint8_t step_index)
 
 uint8_t Calibration_IsValid(void)
 {
-    return (g_cal_data.magic == 0xCA11B8A0) ? 1 : 0;
+    float a = g_cal_data.n1, b = g_cal_data.n2, c = g_cal_data.n0;
+    return g_cal_data.magic == CAL_MAGIC && a >= 0 && b >= 0 && a <= 800 && b <= 800 &&
+           ((a > c + 5 && b < c - 5) || (b > c + 5 && a < c - 5));
 }
 
-float Calibration_PixelToCm(uint16_t pixel_x)
+/* New key-based calibrations use their own three points, not stale endpoints. */
+static float map_axis(float value, int inverse)
 {
-    if (!Calibration_IsValid())
-        return 0.0f;
-    float n0 = g_cal_data.n0;
-    float n1 = g_cal_data.n1;
-    float n2 = g_cal_data.n2;
-    float denom = n1 - n2;
-    if (denom < 0.1f && denom > -0.1f)
-        denom = 1.0f;
-    float slope = 10.0f / denom; /* 标距 = 10cm (±5cm) */
-    float offset = -slope * n0;
-    return offset + slope * (float)pixel_x;
+    if (!Calibration_IsValid()) return 0;
+    float p[] = {125.9562f,g_cal_data.n2,g_cal_data.n0,g_cal_data.n1,719.8635f};
+    int five = p[1]==267.6749f && p[2]==419.0365f && p[3]==567.0152f;
+    int i = five ? 0 : 1, last = five ? 3 : 2;
+    while (i < last && (inverse ? value > (i-1)*5.f :
+           (p[3]>p[1] ? value>p[i+1] : value<p[i+1]))) ++i;
+    float cm=(i-2)*5.f, slope=(p[i+1]-p[i])*.2f;
+    return inverse ? p[i]+(value-cm)*slope : cm+(value-p[i])/slope;
 }
-
-/**
- * @brief 将物理 cm 转为像素坐标 (像素 = (cm - offset) / slope)
- */
-float Calibration_CmToPixel(float cm)
-{
-    if (!Calibration_IsValid())
-        return 400.0f; /* 默认中心 */
-    float n0 = g_cal_data.n0;
-    float n1 = g_cal_data.n1;
-    float n2 = g_cal_data.n2;
-    float denom = n1 - n2;
-    if (denom < 0.1f && denom > -0.1f)
-        denom = 1.0f;
-    float slope = 10.0f / denom;
-    float offset = -slope * n0;
-    return (cm - offset) / slope;
-}
+float Calibration_PixelToCm(float px) { return map_axis(px,0); }
+float Calibration_CmToPixel(float cm) { return map_axis(cm,1); }

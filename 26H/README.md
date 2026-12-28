@@ -71,11 +71,30 @@ R:+0500/+000512/03150 ← 行4: 右电机 目标/实际/PWM
 E+0002/-0012 BS0600   ← 行5: 误差 + 基础速度
 ```
 
-## 串口遥测
+## COM8 双向控制（USART2）
 
-- **USART2**, 波特率115200
-- 格式: `targetA, actualA, targetB, actualB\r\n`
-- 频率: 每200ms
+PA2 TX / PA3 RX，115200 8N1，ASCII 大写，LF 或 CRLF 结尾。默认静默，单条命令最多 47 字符，等回包后再发下一条。不要同时打开旧版 track_log.py。
+安装 pyserial 后在 26H 目录执行 python tools/car.py 进入交互，或 python tools/car.py --port COM8 STATUS 单次查询。
+超时不代表未执行：先 STATUS 核实，不自动重发启动或返程。断开串口不会停车；无线链路可能丢包，现场保留物理急停。
+
+| 指令 | 行为 |
+|---|---|
+| PING / STATUS | 检查通信 / 查询模式、状态、准备、故障、判定、时间和里程。X 为原始像素，AGE 为帧龄 ms，ANG 为目标角百分之一度（暂停时可能是旧值），MASK 为十进制，A/B 为编码器速度。 |
+| MODE F3 | 仅 IDLE 静止时选择 F1~F5。F3 自动开平衡回中，轮子不动。 |
+| START F3 | 必须匹配当前模式，等 F3 READY=1 后发送。F1~F5 均复用实体确认键逻辑，F5 先采样再运行。以回复的 RUN / SAMPLE 等状态为准。 |
+| STOP | 运行或准备时终止、刹车并进入 ESTOP，标定及调零需本地操作。 |
+| ACK | HOLD 或 ESTOP 刹车结束、双轮静止后退回 IDLE，不启动。 |
+| RETURN F3 | 仅 F3 正常跑完 745 拍后 HOLD（FAIL=0，或仅入弯/前向判定未通过 FAIL=1）、无故障、车未搬动、仍在线且静止时主动发送；沿用里程以 F1 循迹返程。先确认赛道畅通，不能先 ACK。超时、丢帧、丢线、故障仍拒绝。 |
+| LOG ON / LOG OFF | 开启/关闭 20 Hz 状态流，默认关闭。开启后以 `D,` 开头的 CSV 行持续输出，`OK`/`ERR` 命令回复仍单独成行；主机可用 `python tools/log_run.py --out build/f3.csv START F3` 一次启动并记录。 |
+| GET / DEFAULT | 读回参数 / 恢复默认。 |
+| SET KP 240 | 修改单个参数；只在 IDLE/HOLD 且轮子静止时写入，下次 F3 发车生效。仅保存在 RAM，复位恢复默认。 |
+
+F3 行驶参数为整数：KP 100~400（默认 240）、KV 50~180（105）、FF 0~1200（700），均为实际值 ×1000；SLEW 300~1500（900），单位 0.001°/10ms；BIAS -500~500（0），单位 0.01°。不改变静止回中、行程保护或其他模式。
+
+`LOG ON` 的 `D,` 行固定 28 列：`t_ms,state,mode,mm,fwd,yaw_mrad,curve,x_mm,v_mm,target_mm,ang_cdeg,feed_mdeg,rawx,age,mask,ta,tb,sa,sb,turn,ready,fault,fail,kp,kv,ff,slew,bias`。
+`t_ms` 为本次发车毫秒，`state` 0 IDLE / 1 RUN / 2 HOLD / 3 ESTOP / 4 CAL / 5 ZERO / 6 SAMPLE，`mode` 1~5 为 F1~F5；`mm/fwd` 为里程与 F3 前向投影 mm，`yaw_mrad` 为航向 mrad，`curve` 为入弯连续拍数；`x_mm/v_mm/target_mm` 为滤波球位/速度/目标 mm，`ang_cdeg` 为指令角 0.01°，`feed_mdeg` 为纵向前馈 0.001°；`ta/tb/sa/sb` 为左右目标/实测轮速，`turn` 为循迹转向，最后五项为当前 F3 参数。串口偶发丢包按行判断，采集脚本会跳过坏行。
+
+注意：`LOG ON` 期间不要再周期轮询 STATUS，先 `LOG OFF` 再发普通查询；`STOP` 仍随时生效。
 
 ## 快速调参 (`track.h`)
 

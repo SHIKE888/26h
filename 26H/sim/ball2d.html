@@ -1,0 +1,108 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>滚球平衡 · 控制实验台</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#eef2f5;color:#152d41;font:14px 'Microsoft Yahei',sans-serif;--green:#007f70;--orange:#c05c16}main{max-width:1380px;margin:auto;padding:24px}header,.row,nav,label{display:flex;align-items:center;justify-content:space-between;gap:10px}h1{font-size:24px;margin:0}h2{font-size:16px;margin:0}header{margin-bottom:20px}small,footer{font-size:12px;color:#607486;line-height:1.8}b,output,time{font-family:Consolas,monospace;font-variant-numeric:tabular-nums}output{color:var(--green)}article{display:grid;grid-template-columns:minmax(0,1fr) 310px;gap:18px}section,aside{background:white;border:1px solid #dce4eb;border-radius:16px;padding:20px;min-width:0}section+section{margin-top:16px}.badge{background:#d4f5eb;color:#006655;padding:6px 12px;border-radius:20px;font-size:12px}.dark{background:#11283a;color:white;border:0}.dark small{color:#afc6d3}svg{display:block;width:100%}nav{margin-top:12px}button,select{background:white;border:1px solid #cfdae3;border-radius:8px;color:inherit;cursor:pointer;font:inherit;padding:8px 12px}button:hover{border-color:#00bfa2}nav button,nav select{background:#28445a;border:0;color:white;white-space:nowrap}#play{background:#60e3c3;color:#102838;font-weight:bold}input{accent-color:#008f7b;width:100%;margin:8px 0 14px;cursor:pointer}nav input{margin:0;min-width:40px;accent-color:#60e3c3}#metrics{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;border-top:1px solid #355063;padding-top:13px}#metrics b{display:block;font-size:22px;margin-top:3px}aside select{width:100%;margin:14px 0}hr{border:0;border-top:1px solid #e2eaf0;margin:6px 0 16px}aside h2{margin-bottom:6px}#params h2{margin:8px 0 14px}canvas{width:100%;height:224px;display:block;cursor:crosshair}.legend{display:flex;flex-wrap:wrap;gap:12px;font-size:12px}.legend span:before{content:'━ ';font-weight:bold}footer{margin-top:12px}.results{display:flex;gap:15px;flex-wrap:wrap;border-top:1px solid #e2eaf0;padding-top:12px}.results b{font-size:16px}button:focus-visible{outline:3px solid #21a}#status{color:#64edcf}#hint{font-size:12px;color:#617789;margin-top:10px}#reset{font-size:12px;padding:5px 10px} @media(max-width:920px){article{grid-template-columns:1fr}main{padding:12px}section,aside{padding:14px}header,.row,nav{flex-wrap:wrap}nav input{order:5;flex-basis:100%}#metrics{grid-template-columns:repeat(2,1fr)}h1{font-size:21px}}
+</style>
+<main><header><div><h1>滚球平衡 · 控制实验台</h1><small>26H &nbsp; / &nbsp; STM32F411 &nbsp; + &nbsp; K230 &nbsp; / &nbsp; 指令历史预测 · α–β 观测器</small></div><span class="badge">离线仿真　100 Hz 控制</span></header>
+<article><div style="min-width:0"><section class="dark"><div class="row"><h2>机构回放</h2><span id="status"></span></div>
+<svg viewBox="0 0 840 298" role="img" aria-label="左侧铰链、刻度轨道、钢球、倾斜连杆和步进电机">
+<defs><pattern id="grid" width="26" height="26" patternUnits="userSpaceOnUse"><path d="M26 0H0V26" fill="none" stroke="#264257"/></pattern><radialGradient id="steel" cx="32%" cy="23%" r="78%"><stop stop-color="white"/><stop offset=".43" stop-color="#b9d5ed"/><stop offset=".85" stop-color="#62829a"/><stop offset="1" stop-color="#bed9ed"/></radialGradient></defs>
+<rect y="10" width="840" height="282" fill="url(#grid)"/><path d="M12 266H828M26 101V265M56 265L26 140" stroke="#59788e" stroke-width="6"/>
+<g id="beam"><rect x="26" y="94" width="730" height="17" rx="6" fill="#e3edf5"/><g id="ticks"></g><g id="aim"><rect y="49" x="-13" width="26" height="45" fill="#40e1bd" opacity=".17"/><path d="M0 45V119" stroke="#5bf3c9" stroke-dasharray="4 3"/><path d="M-6 42H6L0 49Z" fill="#5bf3c9"/></g><circle id="ball" cy="77" r="17" fill="url(#steel)"/></g>
+<circle cx="26" cy="101" r="7" fill="#102738" stroke="#b6c9d6" stroke-width="4"/>
+<g id="motor"><rect x="-51" y="-51" width="102" height="102" rx="10" fill="#263d51" stroke="#648196"/><circle r="39" fill="#162d40" stroke="#8199ac" stroke-width="3"/></g><g stroke-linecap="round" stroke-width="14"><line id="arm" stroke="#f7b269"/><line id="rod" stroke="#91afc5"/></g><g fill="#122939" stroke="#e1ebf0" stroke-width="3"><circle id="shaft" r="6"/><circle id="pin" r="6"/><circle id="joint" r="6"/></g><g fill="#adc6d9" font-size="14"><text x="80" y="215">固定铰链</text><text id="tilt" x="610" y="215"/></g></svg>
+<div id="metrics"></div><nav><button id="play">暂停</button><button id="restart">重播</button><input id="seek" type="range" aria-label="时间" min="0" max="5999" value="0"><time id="clock"></time><select id="rate" aria-label="播放速度"><option value="0.25">0.25×</option><option value="0.5" selected>0.5×</option><option value="1">1×</option><option value="2">2×</option></select></nav></section>
+<section><div class="row"><h2>响应曲线</h2><div class="legend"><span style="color:#87949e"><b id="ref">旧版位置</b></span><span style="color:#007f70">球位置</span><span style="color:#6178cc">估计位置</span><span style="color:#788696">目标</span><span style="color:#c05c16">电机指令</span></div></div><canvas id="plot"></canvas><div id="results" class="results"></div><div id="hint">点击曲线定位时间。浅绿带为目标 ±0.5 cm，入带后须保持到 6 s。停稳要求误差 ≤0.2 cm 且速度 ≤0.5 cm/s。反向路程为背离初始目标方向的累计距离。行驶时灰线为相同控制器关闭惯性补偿，静止时为旧版。</div></section></div>
+<aside><div class="row"><h2>实验参数</h2><button id="reset">恢复默认</button></div><select id="preset" aria-label="实验场景"><option>默认 · 右侧释放</option><option>左侧释放</option><option>跨区 · +5 → −5 cm</option><option>低帧率 · 高延迟</option><option>视觉断流 · 0.5 至 1.0 s</option><option>自定义</option><option>前进 · 起步巡航刹车</option><option>倒车 · 起步巡航刹车</option></select><label>纵向惯性补偿</label><select id="ff"><option>关闭</option><option>仅编码器</option><option selected>目标 + 编码器</option></select><div id="params"></div><hr><small>修改参数即重新计算，不写入固件。控制器按 40 ms 视觉延迟预测。水平补偿 −0.8°，电机限幅 ±12°，每 10 ms 最大变化 1.5°。断流 150 ms 后逐步回水平。</small></aside></article>
+<footer>模型来源：User/Task/ball_loop.h · sim/bench.c 的 JavaScript 移植。依据照片估算支距 14.8 cm，连杆偏移 2.1 × 5 cm。未模拟摩擦死区、机械间隙和轮胎打滑；不是实机遥测。</footer></main>
+<script>
+'use strict';const $=id=>document.getElementById(id),defaults={dir:0,start:5,target:0,kp:.24,kv:.105,fps:30,lag:40,scale:20,ratio:.23},p={...defaults};let loss=false,data=[],playing=true,t=0,then=performance.now();
+const clamp=(x,n)=>Math.max(-n,Math.min(n,x)),round=x=>Math.sign(x)*Math.round(Math.abs(x));
+let legacy=[];
+function simulate(old=false){
+ if(!old){simulate(true);legacy=data}
+ const moving=p.dir!==0,mode=old?0:$('ff').selectedIndex;
+ const wheels=[0,0,0,0,0],plans=wheels.slice(),factor=Math.PI*.068/5.6;
+ let speed=0,pulse=0,prev=0,plan=0,feed=0,ff=0;
+ function slope(h,z){h.pop();h.unshift(z);return (2*(h[0]-h[4])+h[1]-h[3])*factor*.1}
+ let quiet=-1,reverse=0,motor=0;const acc=Array(24).fill(0);
+ function replay(x,v,older,newer){
+  older=Math.min(older,240);
+  while(older>newer){const k=Math.floor((older-1)/10),end=Math.max(k*10,newer),dt=(older-end)*.001,dv=(acc[k]*scale-.18*v)*dt;x+=(v+.5*dv)*dt;v+=dv;older=end}
+  return [x,v];
+ }
+ const {start,target,kp,kv,fps,lag,scale,ratio}=p,history=[];data=[];
+ let x=start,v=0,m=-.8,a=0,valid=false,stamp=0,interval=0,X=0,V=0,next=0,frame=0,last=-1,peak=0,brake=0,pos=0;
+ for(let i=0;i<6000;i++){
+  history.push(x);
+  if(i%10===0){
+   const u=Math.max(0,Math.min(1,(i-300)/1720,(5000-i)/1720));
+   plan=p.dir*round(600*u*u*(3-2*u));
+   const count=round(pulse),meas=slope(wheels,count-prev),req=slope(plans,plan);prev=count;
+   if(mode)feed+=.35*(clamp(mode===1?meas:.65*req+.35*meas,.4)-feed);
+   if(i>=next+lag){const now=next+lag,z=round(400+scale*history[next]),ms=now-stamp;
+    if(!(loss&&now>=500&&now<1000)){
+     if(!valid||ms>=150){X=z;V=interval=0}
+     else{interval+=.4*(ms-interval);const dt=ms/1000;
+      if(old&&!moving){const pred=X+dt*V,r=z-pred;X=pred+.78*r;V=clamp(V+.29*r/dt,800)}
+      else{[X,V]=replay(X,V,40+ms,40);const r=z-X;X+=.7*r;V=clamp(V+.24*r/dt,800)}}
+     stamp=now;valid=true;
+    }next=Math.floor(++frame*1000/fps);
+   }
+   const age=i-stamp;if(age>=150)valid=false;
+   if(old&&!moving){const gain=interval>42?(42/interval)**2:1;
+   pos=valid?.18*gain*gain*(X+V*Math.min(age,50)/1000-400-target*scale):0;
+   brake=valid?clamp(.12*gain*V,24):0;
+   }else{
+    const delta=a+.8-motor;acc.pop();acc.unshift(-2.3*(motor+.15*delta)-71.43*feed);motor+=.2875*delta;
+    const [xp,vp]=replay(X,V,40+age,0),w=interval>42?42/interval:1,g=w*20/scale;
+    pos=valid?kp*w*g*(xp-400-target*scale):0;brake=valid?kv*g*vp:0;
+   }
+   ff=valid?clamp(-25.4*.70*feed,7):0;
+   a+=clamp(clamp(-.8+pos+brake+ff,12)-a,1.5);
+  }
+  m+=(round(a/.1125)*.1125-m)/30;
+  const rad=(m+.8)*Math.PI/180,r=14.8*ratio,dx=2.1-r*(1-Math.cos(rad)),dy=r*Math.sin(rad);let h=dy;
+  for(let j=0;j<4;j++){const lateral=dx+Math.sqrt(14.8**2-h*h)-14.8;h=dy+Math.sqrt(29.41-lateral*lateral)-5}
+  const ds=(plan-speed)/50;speed+=ds;pulse+=speed*.1;
+  v+=.001*(-71.43*ds*10*factor*Math.sqrt(1-(h/14.8)**2)-700.7*h/14.8-.18*v);x+=.001*v;
+  data.push({ff,feed,x,v,a,m,h,rad,valid,est:valid?(X-400)/scale:null,pos,brake});
+  if(Math.abs(x-target)>.2||Math.abs(v)>.5)quiet=i;
+  if(v*(start-target)>0)reverse+=Math.abs(v)*.001;
+  if(Math.abs(x-target)>.5)last=i;
+  peak=Math.max(peak,-Math.sign(start-target)*(x-target));
+  if(Math.abs(x)>12)break;
+ }
+ if(old)return;
+ const end=data.length-1;$('seek').max=end;
+ $('results').innerHTML=`停稳 <b>${end<5999||quiet===end?'—':((quiet+1)/1000).toFixed(3)+' s'}</b> 反向路程 <b>${reverse.toFixed(3)} cm</b> 入带 <b>${end<5999?'出界':last===end?'未稳定':((last+1)/1000).toFixed(3)+' s'}</b> 超调 <b>${start===target?'—':peak.toFixed(3)+' cm'}</b> 末端误差 <b>${(data[end].x-target).toFixed(3)} cm</b>`;
+ $('ref').textContent=moving?'无补偿':'旧版位置';
+ if(moving){const peakMM=series=>(10*Math.max(...series.map(d=>Math.abs(d.x-target)))).toFixed(2);
+ $('results').innerHTML=`峰值误差 <b>${peakMM(data)} mm</b> 无补偿 <b>${peakMM(legacy)} mm</b> · ${p.dir>0?'前进':'倒车'} 0.30 s 起步，3.28 s 减速，5 s 停车 · 轮速滞后 50 ms`}
+ t=0;then=performance.now();draw();
+}
+const fields=[['释放与目标'],['start','释放位置',-10,10,.5,'cm'],['target','目标位置',-8,8,.5,'cm'],['反馈增益'],['kp','Kp · 位置',0,.4,.01,'°/px'],['kv','Kv · 速度',0,.25,.01,'°·s/px'],['视觉与机构'],['fps','视觉帧率',10,60,1,'fps'],['lag','视觉延迟',0,150,5,'ms'],['scale','像素比例',10,30,1,'px/cm'],['ratio','曲柄半径 / 支距',.1,.3,.01,'']];
+for(const [k,name,min,max,step,unit] of fields){if(!name){$('params').insertAdjacentHTML('beforeend',`<hr><h2>${k}</h2>`);continue}
+ $('params').insertAdjacentHTML('beforeend',`<label for="${k}">${name}<output id="o${k}"></output></label><input id="${k}" type="range" min="${min}" max="${max}" step="${step}">`);
+ $(k).oninput=()=>{p[k]=+$(k).value;if(!loss&&!p.dir)$('preset').selectedIndex=5;update()};}
+function update(){for(const [k,name,,,step,unit] of fields)if(name){$(k).value=p[k];$('o'+k).value=p[k].toFixed(step===.005?3:step===.01?2:step===1?0:1)+' '+unit}simulate()}
+function preset(n){loss=n===4;Object.assign(p,defaults,[{},{start:-5},{target:-5},{fps:15,lag:90,ratio:.25},{},{},{dir:1,start:0},{dir:-1,start:0}][n]);$('preset').selectedIndex=n;playing=true;update()}
+$('preset').onchange=e=>{const n=e.target.selectedIndex;if(n===5){loss=false;update()}else preset(n)};$('ff').onchange=update;$('reset').onclick=()=>{$('ff').selectedIndex=2;preset(0)};
+for(let i=-12;i<=12;i++)$('ticks').innerHTML+=`<path d="M${416+i*26} 94v${i%2?5:10}" stroke="#274660"/>`+(i%2?'':`<text x="${416+i*26}" y="131" text-anchor="middle" font-size="14" fill="#b5cddd">${i}</text>`);
+function attr(id,o){for(const [k,v] of Object.entries(o))$(id).setAttribute(k,v)}
+function draw(){const i=Math.floor(t),d=data[i],angle=Math.asin(d.h/14.8),R=p.ratio*384.8,sx=356.2+R,sy=231,px=sx-R*Math.cos(d.rad),py=sy-R*Math.sin(d.rad),jx=26+384.8*Math.cos(angle),jy=101-26*d.h;
+ attr('beam',{transform:`rotate(${-angle*180/Math.PI} 26 101)`});attr('aim',{transform:`translate(${416+26*p.target})`});attr('ball',{cx:416+26*d.x});attr('motor',{transform:`translate(${sx} ${sy}) scale(.65)`});attr('arm',{x1:sx,y1:sy,x2:px,y2:py});attr('rod',{x1:px,y1:py,x2:jx,y2:jy});attr('joint',{cx:jx,cy:jy});attr('shaft',{cx:sx,cy:sy});attr('pin',{cx:px,cy:py});
+ $('tilt').textContent='轨道倾角  '+(angle*180/Math.PI).toFixed(2)+'°';$('seek').value=i;$('clock').textContent=(i/1000).toFixed(3)+'s';$('play').textContent=playing?'暂停':'播放';
+ $('status').textContent=Math.abs(d.x)>12?'超出轨道':!d.valid?(i<150?'等待视觉帧':'视觉超时 · 回水平'):Math.abs(d.x-p.target)<.5&&Math.abs(d.v)<.5?'目标附近':d.v*(d.m+.8)>0?'减速制动':'闭环跟踪';
+ $('metrics').innerHTML=[['球位置 · cm',d.x],['球速度 · cm/s',d.v],['电机指令 · °',d.a],p.dir?['前馈角 · °',d.ff]:['速度反馈项 · °',d.brake]].map(([label,n])=>`<div><small>${label}</small><b>${n.toFixed(2)}</b></div>`).join('');plot(i);
+}
+function plot(i){const el=$('plot'),w=el.clientWidth,h=224,D=devicePixelRatio||1;el.width=w*D;el.height=h*D;const c=el.getContext('2d');c.scale(D,D);const xx=j=>36+(w-72)*j/6000,yy=n=>108-n*7;c.font='11px Consolas, monospace';c.fillStyle='#dcf7ee';c.fillRect(36,yy(p.target+.5),w-72,7);
+ function line(x,y,X,Y,color){c.strokeStyle=color;c.beginPath();c.moveTo(x,y);c.lineTo(X,Y);c.stroke()}
+ c.textAlign='center';for(let n=-12;n<=12;n+=6){line(36,yy(n),w-36,yy(n),'#e3ebef');c.fillStyle='#007f70';c.fillText(n,16,yy(n)+4);c.fillStyle='#c05c16';c.fillText(n,w-16,yy(n)+4)}c.fillStyle='#617789';c.fillText('cm',16,12);c.fillText('°',w-16,12);
+ for(let n=0;n<=6;n++){let x=xx(n*1000);line(x,24,x,192,'#edf1f4');c.fillText(n+'s',x,211)}
+ c.setLineDash([3,3]);c.strokeStyle='#87949e';c.lineWidth=2;c.beginPath();for(let j=0;j<legacy.length;j+=5)c.lineTo(xx(j),yy(legacy[j].x));c.stroke();c.lineWidth=1; c.setLineDash([5,4]);line(36,yy(p.target),w-36,yy(p.target),'#788696');c.setLineDash([]);
+ for(const [key,color] of [['a','#c05c16'],['x','#007f70'],['est','#6178cc']]){c.beginPath();c.strokeStyle=color;c.lineWidth=key==='x'?2.5:1.6;let pen=false;for(let j=0;j<data.length;j+=5){const n=data[j][key];if(n===null){pen=false;continue}c[pen?'lineTo':'moveTo'](xx(j),yy(n));pen=true}c.stroke()}
+ c.lineWidth=1;line(xx(i),16,xx(i),192,'#152d41');c.fillStyle='#007f70';c.beginPath();c.arc(xx(i),yy(data[i].x),4,0,7);c.fill();}
+function seek(i){playing=false;t=Math.max(0,Math.min(data.length-1,i));draw()}
+$('seek').oninput=e=>seek(+e.target.value);$('plot').onclick=e=>seek(6000*(e.offsetX-36)/($('plot').clientWidth-72));$('play').onclick=()=>{if(t>=data.length-1)t=0;playing=!playing;draw()};$('restart').onclick=()=>{t=0;playing=true;draw()};window.onresize=draw;
+function animate(now){if(playing){t=Math.min(data.length-1,t+Math.max(0,now-then)*+$('rate').value);if(t>=data.length-1)playing=false;draw()}then=now;requestAnimationFrame(animate)}update();requestAnimationFrame(animate);
+</script></html>

@@ -56,8 +56,7 @@ static uint8_t StepMotor_SendPositionCmd(StepMotor *motor)
     if (huart6.gState != HAL_UART_STATE_READY)
         return 0;
     StepMotor_CalcXOR(motor->tx_buf, 13);
-    HAL_UART_Transmit_DMA(&huart6, motor->tx_buf, 13);
-    return 1;
+    return HAL_UART_Transmit_DMA(&huart6, motor->tx_buf, 13) == HAL_OK;
 }
 
 /**
@@ -65,6 +64,8 @@ static uint8_t StepMotor_SendPositionCmd(StepMotor *motor)
  */
 static void StepMotor_SendCmd(uint8_t *data, uint8_t len)
 {
+    uint32_t start = HAL_GetTick();
+    while (huart6.gState != HAL_UART_STATE_READY && HAL_GetTick() - start < 5) {}
     StepMotor_CalcXOR(data, len);
     HAL_UART_Transmit(&huart6, data, len, 100);
 }
@@ -95,7 +96,7 @@ void StepMotor_Init(StepMotor *motor, uint8_t addr, uint16_t speed, uint8_t acc)
     motor->tx_buf[7] = 0x00;
     motor->tx_buf[8] = 0x00;
     motor->tx_buf[9] = 0x00;  /* Pulse=0 */
-    motor->tx_buf[10] = 0x00; /* PosMode=相对 */
+    motor->tx_buf[10] = 0x01; /* absolute */
     motor->tx_buf[11] = 0x00; /* Sync=立即 */
     motor->tx_buf[12] = STEP_MOTOR_CHK_DEFAULT;
 
@@ -104,20 +105,13 @@ void StepMotor_Init(StepMotor *motor, uint8_t addr, uint16_t speed, uint8_t acc)
 
 /**
  * @brief 设置目标绝对角度
- * @note  内部自动计算与当前角度的差值，转换为脉冲后发送
+ * @return 1 only when the DMA accepted the absolute position frame.
  */
-void StepMotor_SetAngle(StepMotor *motor, float angle)
+uint8_t StepMotor_SetAngle(StepMotor *motor, float angle)
 {
-    float error_angle = angle - motor->now_angle;
-
-    if (error_angle == 0.0f)
-        return;
-
-    /* 角度 → 脉冲数 */
-    int32_t pulse = (int32_t)(error_angle / 360.0f * STEP_MOTOR_PULSE_PER_CIRCLE);
-
-    if (pulse == 0)
-        return;
+    if (huart6.gState != HAL_UART_STATE_READY) return 0;
+    float ticks = angle * (STEP_MOTOR_PULSE_PER_CIRCLE / 360.0f);
+    int32_t pulse = (int32_t)(ticks + (ticks >= 0 ? 0.5f : -0.5f));
 
     /* 方向: Dir=00 CW, Dir=01 CCW (协议文档) */
     uint8_t dir = (pulse > 0) ? 0x00 : 0x01;
@@ -126,7 +120,7 @@ void StepMotor_SetAngle(StepMotor *motor, float angle)
     /* FD 帧 13 字节:
      * [0]=Addr  [1]=FD   [2]=Dir   [3:4]=Speed(u16 Big-Endian)
      * [5]=Acc   [6:9]=Pulse(u32 Big-Endian)
-     * [10]=PosMode(00=相对)  [11]=Sync(00=立即)  [12]=Chk */
+     * [10]=PosMode(01=绝对)  [11]=Sync(00=立即)  [12]=Chk */
     motor->tx_buf[0] = motor->addr;
     motor->tx_buf[1] = 0xFD;
     motor->tx_buf[2] = dir;
@@ -137,14 +131,13 @@ void StepMotor_SetAngle(StepMotor *motor, float angle)
     motor->tx_buf[7] = (abs_pulse >> 16) & 0xFF;
     motor->tx_buf[8] = (abs_pulse >> 8) & 0xFF;
     motor->tx_buf[9] = abs_pulse & 0xFF;
-    motor->tx_buf[10] = 0x00; /* 相对上一目标 */
+    motor->tx_buf[10] = 0x01; /* absolute, including zero */
     motor->tx_buf[11] = 0x00; /* 立即执行 */
     /* Chk 由 StepMotor_SendPositionCmd 填入 */
 
-    if (StepMotor_SendPositionCmd(motor))
-    {
-        motor->now_angle = angle; /* 只有成功发送后才更新 */
-    }
+    if (!StepMotor_SendPositionCmd(motor)) return 0;
+    motor->now_angle = pulse * (360.0f / STEP_MOTOR_PULSE_PER_CIRCLE);
+    return 1;
 }
 
 /**
@@ -233,4 +226,90 @@ void StepMotor_Home(StepMotor *motor)
 
     /* 软件角度同步归零 */
     motor->now_angle = 0.0f;
+}
+
+/* ========================================================================== *
+ *  软件闭环: 读取编码器真实位置 + 闭环使能
+ * ========================================================================== */
+
+/**
+ * @brief 确保驱动器处于闭环模式 (掉电保存, 只需初始化时调用一次)
+ * @note  命令: [Addr] [46] [69] [Store=01] [Mode=01闭环/00开环] [Chk]
+ */
+void StepMotor_EnableClosedLoop(StepMotor *motor)
+{
+    uint8_t cmd[6];
+    cmd[0] = motor->addr;
+    cmd[1] = 0x46;
+    cmd[2] = 0x69;
+    cmd[3] = 0x01; /* Store: 掉电保存 */
+    cmd[4] = 0x01; /* Mode: 01=闭环 */
+    cmd[5] = STEP_MOTOR_CHK_DEFAULT;
+    StepMotor_CalcXOR(cmd, 6);
+    HAL_UART_Transmit(&huart6, cmd, 6, 100);
+}
+
+/**
+ * @brief 读取驱动器编码器真实位置 (命令 0x36, 阻塞 ~1ms@115200)
+ * @note  不要在中断中调用!
+ * @return 实际角度 (°), 读取失败返回软件记录值
+ */
+float StepMotor_ReadPosition(StepMotor *motor)
+{
+    for (int attempt = 0; attempt < 3; ++attempt) {
+        uint32_t to = 1000;
+        while (huart6.gState != HAL_UART_STATE_READY && --to)
+            ;
+        if (huart6.gState != HAL_UART_STATE_READY)
+            continue;
+        __HAL_UART_CLEAR_OREFLAG(&huart6);
+        __HAL_UART_FLUSH_DRREGISTER(&huart6);
+
+        /* 发送读取命令: [Addr] [36] [Chk] */
+        uint8_t tx[3] = {motor->addr, 0x36, STEP_MOTOR_CHK_DEFAULT};
+        StepMotor_CalcXOR(tx, 3);
+        if (HAL_UART_Transmit(&huart6, tx, 3, 10) != HAL_OK)
+            continue;
+
+        /* 接收应答: [Addr] [36] [Sign] [Pos_B3…B0] [Chk] = 8字节 */
+        uint8_t rx[8];
+        if (HAL_UART_Receive(&huart6, rx, 8, 25) != HAL_OK)
+            continue;
+        if (rx[0] != motor->addr || rx[1] != 0x36 || rx[2] > 1 ||
+            rx[3] != 0 || rx[7] != STEP_MOTOR_CHK_DEFAULT)
+            continue;
+        int32_t raw = ((int32_t)rx[4] << 16) | ((int32_t)rx[5] << 8) | (int32_t)rx[6];
+        if (raw > 16384) /* reject corrupt replies (outside +-90 deg) */
+            continue;
+
+        /* Sign=01 表示负角度, 即 CW 编码值递减时为负 */
+        float angle = (float)raw * 360.0f / 65536.0f;
+        if (rx[2] == 0x01)
+            angle = -angle;
+        motor->now_angle = angle;
+        return angle;
+    }
+    return motor->now_angle;
+}
+
+/* Foreground only, balance paused. A DMA launch is not an enable ACK. */
+uint8_t StepMotor_EnsureEnabled(StepMotor *motor)
+{
+    uint8_t query[3]={motor->addr,0x3a,0}, reply[4];
+    StepMotor_CalcXOR(query,3);
+    for (unsigned i=0;i<3;i++) {
+        HAL_Delay(12);
+        if (huart6.gState!=HAL_UART_STATE_READY) continue;
+        __HAL_UART_CLEAR_OREFLAG(&huart6);
+        if (HAL_UART_Transmit(&huart6,query,3,10)!=HAL_OK ||
+            HAL_UART_Receive(&huart6,reply,4,15)!=HAL_OK ||
+            reply[0]!=motor->addr || reply[1]!=0x3a) continue;
+        uint8_t check=reply[3];
+        StepMotor_CalcXOR(reply,4);
+        if (check!=reply[3]) continue;
+        if (reply[2]&0x0c) return 0; /* never clear protection here */
+        if (reply[2]&1) return 1;
+        if (i<2) StepMotor_Enable(motor,1);
+    }
+    return 0;
 }

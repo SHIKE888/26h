@@ -79,9 +79,14 @@ try:
         coord_str = "ND"
         try:
             d0 = result[0]
-            coord_str = str(d0)[:16]
+            # Keep the original first two coordinates, independent of array repr.
+            if len(d0):
+                box = d0[0]
+                coord_str = "[array([%d, %d" % (int(box[0]), int(box[1]))
+            else:
+                coord_str = "[]"
         except Exception:
-            coord_str = "E"
+            coord_str = "[]"
 
         draw_result(result, osd_img)
 
