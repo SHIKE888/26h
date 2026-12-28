@@ -330,13 +330,13 @@ static inline float control(BallLoop *s, uint32_t now, float target, float feed)
         /* F2: velocity-limited point moves with a fast, transient breakaway. */
         float e=s->x-target;
         float av=s->v<0?-s->v:s->v;
-        float vd=bound(-2.0f*e,45.f);
-        float base=bound(.22f*(vd-s->v),12.f);
+        float vd=bound(-2.0f*e,32.f);
+        float base=bound(.28f*(vd-s->v),12.f);
         if((e>0 && s->mtrim>0) || (e<0 && s->mtrim<0)) s->mtrim=0;
         if(!s->valid || age>=55) {
             s->mhold=0;
             s->mtrim*=.6f;
-        } else if(s->still && (e>1.5f || e< -1.5f)) {
+        } else if(s->still && (e>5.f || e< -5.f)) {
             if(s->mhold<100) ++s->mhold;
             if(s->mhold>3) s->mtrim=bound(s->mtrim+(e>0?-.35f:.35f),13.f);
         } else {
@@ -345,9 +345,9 @@ static inline float control(BallLoop *s, uint32_t now, float target, float feed)
             else s->mtrim*=.80f;
         }
         demand=BAL_LEVEL+bound(base+s->mtrim,13.f);
-        if(e>-4.f && e<4.f && av<8.f) {
+        if(e>-5.f && e<5.f && av<10.f) {
             demand=BAL_LEVEL;
-            s->mtrim*=.8f;
+            s->mtrim=0;
             s->mhold=0;
         }
     } else {
@@ -421,10 +421,10 @@ static inline float control(BallLoop *s, uint32_t now, float target, float feed)
 #endif
     float slew=s->moving ? .001f*tune.slew : BAL_SLEW;
     if(!s->moving && s->demo) {
-        slew=.001f*tune.slew;
-        if(slew<.20f) slew=.20f;
+        slew=s->demo==1 ? .002f*tune.slew : .001f*tune.slew;
+        if(slew<.40f) slew=.40f;
         if(s->demo==1) {
-            if(slew>1.5f) slew=1.5f;
+            if(slew>2.5f) slew=2.5f;
         } else if(slew>.5625f) slew=.5625f;
     }
     s->angle+=bound((demand<BAL_MIN_DEG?BAL_MIN_DEG:demand>BAL_MAX_DEG?BAL_MAX_DEG:demand)-s->angle,slew);

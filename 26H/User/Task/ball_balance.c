@@ -82,7 +82,7 @@ static void BallBalance_ResumeMode(uint8_t demo)
     loop.demo=demo;
     demo_start=HAL_GetTick();
     demo_fault=unsafe_ticks=0;
-    g_step_motor.speed=demo ? (demo==1 ? 30 : 10) : BAL_MOTOR_SPEED;
+    g_step_motor.speed=demo ? (demo==1 ? 60 : 10) : BAL_MOTOR_SPEED;
     g_step_motor.acc=demo ? 0 : BAL_MOTOR_ACC;
     loop.scale = 10.f; /* mm and mm/s; display remains in camera pixels */
     feed = 0;
