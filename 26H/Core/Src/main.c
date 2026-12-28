@@ -637,7 +637,7 @@ int main(void)
                     BallBalance_SetTarget(g_cal_data.n0);
                     BallBalance_ResumeDemo();
                     g_ball_demo_phase = BAL_DEMO_CENTER;
-                    g_run_limit = DUAL_TIMEOUT_8S;
+                    g_run_limit = 0;
                     break;
 
                 case MODE_DUAL_8S:

@@ -40,7 +40,7 @@ void BallBalance_Tick(void)
 #else
     float previous = loop.angle;
     if (loop.demo && !demo_fault) {
-        const float travel_limit=loop.demo==2 ? 128.f : loop.demo==1 ? 60.f : 75.f;
+        const float travel_limit=loop.demo==2 ? 128.f : 75.f;
         /* On the end stop the centroid can briefly disappear. control()
          * levels at 150 ms; only stationary F3 allows a short reacquisition. */
         if (now-(loop.stamp ? loop.stamp : demo_start)>=
